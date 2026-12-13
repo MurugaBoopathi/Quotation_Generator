@@ -7,26 +7,6 @@ from typing import Optional
 
 from config import DATABASE_FILE
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS quotations (
-    quotation_number TEXT PRIMARY KEY,
-    quotation_date TEXT NOT NULL,
-    financial_year TEXT,
-    customer_name TEXT,
-    customer_organisation TEXT,
-    vehicle_number TEXT,
-    tax_type TEXT,
-    subtotal TEXT NOT NULL,
-    cgst TEXT NOT NULL,
-    sgst TEXT NOT NULL,
-    igst TEXT NOT NULL,
-    round_off TEXT NOT NULL,
-    grand_total TEXT NOT NULL,
-    pdf_path TEXT,
-    generated_at TEXT NOT NULL
-);
-"""
-
 
 @contextmanager
 def get_connection():
@@ -42,7 +22,46 @@ def get_connection():
 
 def init_db() -> None:
     with get_connection() as conn:
-        conn.execute(SCHEMA)
+        # Execute CREATE TABLE statements separately
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS quotations (
+                quotation_number TEXT PRIMARY KEY,
+                quotation_date TEXT NOT NULL,
+                financial_year TEXT,
+                customer_name TEXT,
+                customer_organisation TEXT,
+                vehicle_number TEXT,
+                tax_type TEXT,
+                subtotal TEXT NOT NULL,
+                cgst TEXT NOT NULL,
+                sgst TEXT NOT NULL,
+                igst TEXT NOT NULL,
+                round_off TEXT NOT NULL,
+                grand_total TEXT NOT NULL,
+                pdf_path TEXT,
+                generated_at TEXT NOT NULL,
+                company_id TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS company_settings (
+                id TEXT PRIMARY KEY,
+                company_name TEXT NOT NULL UNIQUE,
+                address TEXT,
+                cin TEXT,
+                gstin TEXT NOT NULL,
+                pan TEXT,
+                email TEXT,
+                state_name TEXT,
+                state_code TEXT,
+                logo_path TEXT,
+                authorised_signatory TEXT,
+                is_default INTEGER DEFAULT 0,
+                quotation_prefix TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
 
 
 def quotation_exists(quotation_number: str) -> bool:
@@ -164,3 +183,101 @@ def get_dashboard_stats() -> dict:
         "this_month_count": this_month_count,
         "recent": recent,
     }
+
+
+# Company Settings Functions
+def save_company_settings(company_id: str, settings: dict) -> None:
+    """Save or update company settings in the database."""
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    
+    with get_connection() as conn:
+        try:
+            conn.execute(
+                """
+                INSERT INTO company_settings (
+                    id, company_name, address, cin, gstin, pan, email, state_name, state_code,
+                    logo_path, authorised_signatory, is_default, quotation_prefix, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    company_name=excluded.company_name,
+                    address=excluded.address,
+                    cin=excluded.cin,
+                    gstin=excluded.gstin,
+                    pan=excluded.pan,
+                    email=excluded.email,
+                    state_name=excluded.state_name,
+                    state_code=excluded.state_code,
+                    logo_path=excluded.logo_path,
+                    authorised_signatory=excluded.authorised_signatory,
+                    is_default=excluded.is_default,
+                    quotation_prefix=excluded.quotation_prefix,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    company_id,
+                    settings["company_name"],
+                    settings.get("address", ""),
+                    settings.get("cin", ""),
+                    settings["gstin"],
+                    settings.get("pan", ""),
+                    settings.get("email", ""),
+                    settings.get("state_name", ""),
+                    settings.get("state_code", ""),
+                    settings.get("logo_path", ""),
+                    settings.get("authorised_signatory", "Authorised Signatory"),
+                    1 if settings.get("is_default", False) else 0,
+                    settings.get("quotation_prefix", "Q"),
+                    now,
+                    now,
+                ),
+            )
+        except sqlite3.IntegrityError as e:
+            if "UNIQUE constraint failed: company_settings.company_name" in str(e):
+                raise ValueError(f"Company name '{settings['company_name']}' already exists.")
+            raise
+
+
+def get_company_settings(company_id: str) -> Optional[dict]:
+    """Retrieve company settings by ID."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM company_settings WHERE id = ?", (company_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def list_all_companies() -> list:
+    """List all saved company settings."""
+    init_db()
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM company_settings ORDER BY company_name ASC"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def get_default_company() -> Optional[dict]:
+    """Get the default company settings."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM company_settings WHERE is_default = 1 LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def set_default_company(company_id: str) -> None:
+    """Set a company as the default."""
+    init_db()
+    with get_connection() as conn:
+        conn.execute("UPDATE company_settings SET is_default = 0 WHERE is_default = 1")
+        conn.execute("UPDATE company_settings SET is_default = 1 WHERE id = ?", (company_id,))
+
+
+def delete_company(company_id: str) -> None:
+    """Delete a company from settings."""
+    init_db()
+    with get_connection() as conn:
+        conn.execute("DELETE FROM company_settings WHERE id = ?", (company_id,))

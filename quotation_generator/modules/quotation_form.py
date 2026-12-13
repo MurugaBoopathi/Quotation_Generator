@@ -13,8 +13,13 @@ from config import (
     TAX_TYPE_INTER_STATE, TAX_TYPE_INTRA_STATE, UNIT_OPTIONS,
 )
 from modules.calculations import LineItem, QuotationTotals, TAX_INTER_STATE, TAX_INTRA_STATE, calculate_totals, to_decimal
-from modules.company_settings import load_company_settings
-from modules.database import quotation_exists, save_quotation
+from modules.database import (
+    get_company_settings,
+    get_default_company,
+    list_all_companies,
+    quotation_exists,
+    save_quotation,
+)
 from modules.pdf_generator import generate_quotation_pdf
 from modules.validators import validate_quotation
 
@@ -70,9 +75,18 @@ def _init_session_state():
     st.session_state.setdefault("quotation_date", date.today())
     fy_default = financial_year_for(st.session_state["quotation_date"])
     st.session_state.setdefault("financial_year", fy_default)
+    
+    # Initialize selected company
+    if "selected_company_id" not in st.session_state:
+        default_company = get_default_company()
+        st.session_state["selected_company_id"] = default_company["id"] if default_company else None
+    
+    selected_company = get_company_settings(st.session_state.get("selected_company_id")) if st.session_state.get("selected_company_id") else None
+    prefix = selected_company.get("quotation_prefix", DEFAULT_QUOTATION_PREFIX) if selected_company else DEFAULT_QUOTATION_PREFIX
+    
     st.session_state.setdefault(
         "quotation_number",
-        peek_next_quotation_number(DEFAULT_QUOTATION_PREFIX, fy_default),
+        peek_next_quotation_number(prefix, fy_default),
     )
     st.session_state.setdefault("customer", dict(DEFAULT_CUSTOMER))
     st.session_state.setdefault("same_as_customer", True)
@@ -139,7 +153,30 @@ def _dataframe_to_items(df: pd.DataFrame, common_gst_rate, common_due_on: str) -
 def render_create_quotation_page():
     st.title("Create Quotation")
     _init_session_state()
-    company = load_company_settings()
+    
+    # Company selector
+    companies = list_all_companies()
+    if not companies:
+        st.error("No companies configured. Please add a company in Company Settings first.")
+        return
+    
+    company_options = {c["id"]: c["company_name"] for c in companies}
+    default_company_id = st.session_state.get("selected_company_id", list(company_options.keys())[0] if company_options else None)
+    
+    selected_company_id = st.selectbox(
+        "Select Company",
+        options=list(company_options.keys()),
+        format_func=lambda x: company_options[x],
+        index=list(company_options.keys()).index(default_company_id) if default_company_id in company_options else 0,
+        key="company_selector"
+    )
+    
+    # Update session state if company changed
+    if selected_company_id != st.session_state.get("selected_company_id"):
+        st.session_state["selected_company_id"] = selected_company_id
+        st.rerun()
+    
+    selected_company = get_company_settings(selected_company_id)
 
     with st.expander("Quotation Information", expanded=True):
         col1, col2, col3 = st.columns(3)
@@ -292,8 +329,9 @@ def render_create_quotation_page():
     }
 
     def _do_generate(overwrite: bool):
-        output_path = generate_quotation_pdf(company, quotation, items, totals)
-        commit_quotation_number(DEFAULT_QUOTATION_PREFIX, financial_year)
+        output_path = generate_quotation_pdf(selected_company, quotation, items, totals)
+        prefix = selected_company.get("quotation_prefix", DEFAULT_QUOTATION_PREFIX)
+        commit_quotation_number(prefix, financial_year)
         save_quotation(_build_history_record(quotation, totals, output_path), overwrite=overwrite)
         st.session_state["last_generated_pdf"] = str(output_path)
         st.session_state.pop("pending_duplicate", None)

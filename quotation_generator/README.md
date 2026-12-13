@@ -4,13 +4,23 @@ A Python + Streamlit web application for creating GST-compliant quotations, repl
 
 > **Status:** Stage 1 (UI, company settings, quotation entry form), Stage 2 (GST calculation engine + PDF generation) and Stage 4 (quotation history, dashboard, validation, automated tests) are implemented. Stage 3 (bulk Excel generation, multiple-quotation ZIP export) is still a placeholder in the sidebar.
 
+## ✨ Latest Feature: Multiple Company Support
+
+Manage multiple company profiles and generate quotations from any of them! Each company has:
+- Independent company details (address, GSTIN, PAN, etc.)
+- Custom quotation prefix
+- Unique logo
+- Default company setting
+
+See [QUICK_START.md](../QUICK_START.md) for a quick guide or [MULTIPLE_COMPANIES_GUIDE.md](../MULTIPLE_COMPANIES_GUIDE.md) for detailed documentation.
+
 ## Features (current)
 
-* Company Settings page — company details persisted to `data/company_settings.json`, editable logo upload.
-* Create Quotation page — quotation info, customer/despatch details, vehicle details, dynamic item table, live GST calculation summary.
+* **Multiple Company Settings** — manage multiple company profiles in a database, set default company, company-specific logos and quotation prefixes.
+* Create Quotation page — company selector dropdown, quotation info, customer/despatch details, vehicle details, dynamic item table, live GST calculation summary.
 * Decimal-based GST engine — supports Intra-State (CGST + SGST) and Inter-State (IGST), configurable rounding, amount-in-words conversion.
 * PDF generation with ReportLab, modelled on the reference quotation layout (company header, voucher details, despatch/invoice boxes, items table with merged vehicle number column, tax summary, amount in words, signatures, footer).
-* Sequential quotation numbering per financial year (e.g. `ASE-Q-001-26-27`), editable by the user.
+* Sequential quotation numbering per financial year (e.g. `ASE-Q-001-26-27`), editable by the user, unique per quotation prefix.
 * Quotation History — every generated quotation is saved to a local SQLite database (`data/quotations.db`); search by number, filter by customer/date, view full details, re-download the PDF, and export the filtered list to Excel.
 * Duplicate quotation number protection — regenerating an existing quotation number prompts for explicit confirmation before overwriting the stored record and PDF.
 * Dashboard — total quotations, total quotation value, quotations generated this month, and a recent-quotations list, all computed live from the history database.
@@ -44,22 +54,44 @@ Then open the URL shown in the terminal (typically `http://localhost:8501`).
 
 ## Using the application
 
-### Company Settings
+### Company Settings (New!)
 
-Go to **Company Settings** in the sidebar to review/edit the company name, address, CIN, GSTIN, PAN, email, state and authorised signatory, and optionally upload a logo. Click **Save Settings** to persist changes to `data/company_settings.json`.
+Go to **Company Settings** in the sidebar to manage one or more company profiles.
+
+**Three tabs available:**
+
+1. **All Companies** — View all saved companies, see which is default (marked with 🌟), quickly select a different default.
+2. **Add New Company** — Add a new company with name, address, GSTIN, PAN, state, custom quotation prefix, logo, etc.
+3. **Manage Companies** — Edit or delete existing companies.
+
+For first-time setup: If you have an old `company_settings.json`, it will be automatically imported as your first company. Otherwise, a default company is created using the standard values.
+
+**To add a company:**
+1. Go to **Add New Company**
+2. Fill in company details (Company Name and GSTIN are required)
+3. Set a Quotation Prefix (e.g., `ASE-Q`, `TS-Q`, etc.)
+4. Optionally upload a logo
+5. Check "Set as default company" if this is your primary company
+6. Click **Add Company**
+
+**To switch default company:**
+1. Go to **All Companies**
+2. Click **Select** button next to the company you want as default
+3. The company will now show a 🌟 (Default) badge
 
 ### Create Quotation
 
 1. Open **Create Quotation**.
-2. Review the auto-generated **Quotation Number** and **Financial Year** (both editable).
-3. Fill in buyer's reference, payment/delivery terms, despatch and destination details.
-4. Enter customer details. Uncheck "Use same address for delivery" to enter a separate despatch address.
-5. Enter the vehicle number (shown as a merged column against all items, matching the reference layout).
-6. Choose the tax type — **Intra-State (CGST + SGST)** or **Inter-State (IGST)**.
-7. Add line items in the table (use the **+** row button to add, the row checkbox + trash icon to delete). Amount, GST and totals update immediately.
-8. Click **Generate PDF** to validate the form and create the PDF in `output/`, then use **Download PDF**. The quotation is also saved to the local history database.
-9. Use **Clear Form** to reset all fields for a new quotation.
-10. If you re-generate a quotation number that already exists in history, you'll be asked to confirm before it overwrites the existing record and PDF.
+2. **Select a company** from the dropdown at the top (all your saved companies will appear).
+3. Review the auto-generated **Quotation Number** and **Financial Year** (both editable). The quotation prefix changes based on the selected company.
+4. Fill in buyer's reference, payment/delivery terms, despatch and destination details.
+5. Enter customer details. Uncheck "Use same address for delivery" to enter a separate despatch address.
+6. Enter the vehicle number (shown as a merged column against all items, matching the reference layout).
+7. Choose the tax type — **Intra-State (CGST + SGST)** or **Inter-State (IGST)**.
+8. Add line items in the table (use the **+** row button to add, the row checkbox + trash icon to delete). Amount, GST and totals update immediately.
+9. Click **Generate PDF** to validate the form and create the PDF in `output/`, then use **Download PDF**. The quotation is also saved to the local history database.
+10. Use **Clear Form** to reset all fields for a new quotation.
+11. If you re-generate a quotation number that already exists in history, you'll be asked to confirm before it overwrites the existing record and PDF.
 
 ### Dashboard
 
@@ -73,14 +105,14 @@ Search by quotation number, filter by customer name and/or date range, view full
 
 ```
 quotation_generator/
-  app.py                     # Streamlit entry point / sidebar navigation
+  app.py                     # Streamlit entry point / sidebar navigation / DB initialization
   config.py                  # Paths and application defaults
   requirements.txt
   modules/
-    company_settings.py      # Company settings persistence + page
-    quotation_form.py        # Create Quotation page
+    company_settings.py      # Multiple company settings management + page (database-backed)
+    quotation_form.py        # Create Quotation page (with company selector)
     quotation_history.py     # Quotation History page
-    database.py              # SQLite persistence (quotation history, dashboard stats)
+    database.py              # SQLite persistence (quotations, company_settings)
     calculations.py          # Decimal GST calculation engine
     pdf_generator.py         # ReportLab PDF generation
     number_to_words.py       # Indian-currency amount-in-words conversion
@@ -89,11 +121,21 @@ quotation_generator/
     quotation_template.py    # Shared ReportLab styles/constants
   tests/                     # Automated unit tests (unittest)
   data/
-    company_settings.json    # Persisted company settings
-    quotations.db            # SQLite quotation history (created on first run)
+    quotations.db            # SQLite database (quotations + company_settings tables)
+    company_settings.json    # Legacy file (auto-migrated on first run, then not needed)
   output/                    # Generated PDFs
-  assets/                    # Uploaded logo, etc.
+  assets/                    # Company logos
 ```
+
+## Database (SQLite)
+
+The application uses SQLite for persistent storage:
+- **Company Settings** — stored in `company_settings` table with UUIDs, timestamps, and logos
+- **Quotation History** — stored in `quotations` table
+- **Automatic initialization** — database schema created on first run
+- **Migration** — legacy JSON settings automatically imported as first company
+
+See [DATABASE_SCHEMA.md](../DATABASE_SCHEMA.md) for detailed schema documentation.
 
 ## Calculation reference
 
@@ -117,10 +159,22 @@ python -m unittest discover -s tests -t . -v
 
 The suite covers item/CGST/SGST/IGST/round-off calculations (including both sample quotations above), amount-in-words conversion, sequential quotation numbering, SQLite history persistence and duplicate detection, form validation, and PDF generation.
 
+## Documentation
+
+- [QUICK_START.md](../QUICK_START.md) — 2-minute getting started guide
+- [MULTIPLE_COMPANIES_GUIDE.md](../MULTIPLE_COMPANIES_GUIDE.md) — Comprehensive feature guide
+- [IMPLEMENTATION_SUMMARY.md](../IMPLEMENTATION_SUMMARY.md) — Technical implementation details
+- [DATABASE_SCHEMA.md](../DATABASE_SCHEMA.md) — Database schema and API reference
+
 ## Troubleshooting
 
 * **`ModuleNotFoundError`** — re-run `python -m pip install -r requirements.txt` in the same Python environment used to start Streamlit.
+* **No companies configured** — Go to Company Settings → Add New Company and add at least one company.
+* **Quotation number prefix is wrong** — Make sure you selected the correct company from the dropdown on the Create Quotation page.
 * **Rupee symbol not visible in PDF** — ReportLab's built-in Helvetica font does not support the ₹ glyph, so PDFs use `Rs.` as the currency prefix. The Streamlit UI itself displays ₹ normally (browser font).
 * **Port already in use** — run `streamlit run app.py --server.port 8502` (or any free port).
 * **Company settings not saving** — ensure the `data/` folder is writable; the app creates it automatically on first run.
 * **"Quotation number already exists" warning** — this is expected duplicate protection; confirm the overwrite or change the quotation number.
+* **Logo not displaying** — ensure the image file is in PNG/JPG/JPEG format and re-upload in Company Settings.
+* **Can't delete a company** — you must have at least one company; create another one first, then delete.
+

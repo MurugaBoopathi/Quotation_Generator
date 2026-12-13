@@ -1,10 +1,12 @@
 """Quotation Generator - Streamlit entry point."""
+import json
+import uuid
 import streamlit as st
 from pathlib import Path
 
-from config import APP_TITLE
+from config import APP_TITLE, COMPANY_SETTINGS_FILE, DEFAULT_COMPANY_SETTINGS
 from modules.company_settings import render_company_settings_page
-from modules.database import get_dashboard_stats
+from modules.database import get_dashboard_stats, init_db, list_all_companies, save_company_settings
 from modules.quotation_form import render_create_quotation_page
 from modules.quotation_history import render_quotation_history_page
 
@@ -17,6 +19,81 @@ if (_assets_dir / "custom.css").exists():
         f"<style>{(_assets_dir / 'custom.css').read_text(encoding='utf-8')}</style>",
         unsafe_allow_html=True,
     )
+
+# Initialize database
+init_db()
+
+# Migrate old JSON settings to database if needed
+def _migrate_legacy_settings():
+    """Migrate legacy JSON company settings to the new database schema."""
+    if COMPANY_SETTINGS_FILE.exists() and not list_all_companies():
+        try:
+            with open(COMPANY_SETTINGS_FILE, "r", encoding="utf-8") as f:
+                legacy_settings = json.load(f)
+            
+            company_id = str(uuid.uuid4())
+            settings = {
+                "company_name": legacy_settings.get("company_name", DEFAULT_COMPANY_SETTINGS["company_name"]),
+                "address": legacy_settings.get("address", DEFAULT_COMPANY_SETTINGS["address"]),
+                "cin": legacy_settings.get("cin", DEFAULT_COMPANY_SETTINGS["cin"]),
+                "gstin": legacy_settings.get("gstin", DEFAULT_COMPANY_SETTINGS["gstin"]),
+                "pan": legacy_settings.get("pan", DEFAULT_COMPANY_SETTINGS["pan"]),
+                "email": legacy_settings.get("email", DEFAULT_COMPANY_SETTINGS["email"]),
+                "state_name": legacy_settings.get("state_name", DEFAULT_COMPANY_SETTINGS["state_name"]),
+                "state_code": legacy_settings.get("state_code", DEFAULT_COMPANY_SETTINGS["state_code"]),
+                "logo_path": legacy_settings.get("logo_path", ""),
+                "authorised_signatory": legacy_settings.get("authorised_signatory", "Authorised Signatory"),
+                "is_default": True,
+                "quotation_prefix": "ASE-Q",
+            }
+            try:
+                save_company_settings(company_id, settings)
+            except (ValueError, Exception):
+                pass  # Company already exists, skip
+        except (json.JSONDecodeError, OSError):
+            # If migration fails, create default company
+            company_id = str(uuid.uuid4())
+            settings = {
+                "company_name": DEFAULT_COMPANY_SETTINGS["company_name"],
+                "address": DEFAULT_COMPANY_SETTINGS["address"],
+                "cin": DEFAULT_COMPANY_SETTINGS["cin"],
+                "gstin": DEFAULT_COMPANY_SETTINGS["gstin"],
+                "pan": DEFAULT_COMPANY_SETTINGS["pan"],
+                "email": DEFAULT_COMPANY_SETTINGS["email"],
+                "state_name": DEFAULT_COMPANY_SETTINGS["state_name"],
+                "state_code": DEFAULT_COMPANY_SETTINGS["state_code"],
+                "logo_path": "",
+                "authorised_signatory": "Authorised Signatory",
+                "is_default": True,
+                "quotation_prefix": "ASE-Q",
+            }
+            try:
+                save_company_settings(company_id, settings)
+            except (ValueError, Exception):
+                pass  # Company already exists, skip
+    elif not list_all_companies():
+        # Create default company if no companies exist
+        company_id = str(uuid.uuid4())
+        settings = {
+            "company_name": DEFAULT_COMPANY_SETTINGS["company_name"],
+            "address": DEFAULT_COMPANY_SETTINGS["address"],
+            "cin": DEFAULT_COMPANY_SETTINGS["cin"],
+            "gstin": DEFAULT_COMPANY_SETTINGS["gstin"],
+            "pan": DEFAULT_COMPANY_SETTINGS["pan"],
+            "email": DEFAULT_COMPANY_SETTINGS["email"],
+            "state_name": DEFAULT_COMPANY_SETTINGS["state_name"],
+            "state_code": DEFAULT_COMPANY_SETTINGS["state_code"],
+            "logo_path": "",
+            "authorised_signatory": "Authorised Signatory",
+            "is_default": True,
+            "quotation_prefix": "ASE-Q",
+        }
+        try:
+            save_company_settings(company_id, settings)
+        except (ValueError, Exception):
+            pass  # Company already exists, skip
+
+_migrate_legacy_settings()
 
 PAGES = [
     "Dashboard",
